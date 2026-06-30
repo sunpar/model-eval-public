@@ -1,6 +1,6 @@
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from model_eval_api.artifact_types import ArtifactInputMode
 
@@ -80,6 +80,13 @@ class ArtifactPreprocessingCreate(BaseModel):
     chunks: list[dict[str, Any]] | None = None
     citation: dict[str, Any] | None = None
     sections: list[dict[str, Any]] | None = None
+
+    @field_validator("page_number", mode="before")
+    @classmethod
+    def page_number_must_not_be_bool(cls, value: Any) -> Any:
+        if type(value) is bool:
+            raise ValueError("page_number must be an integer")
+        return value
 
 
 class ModelConfigCreate(LibraryItemCreate):

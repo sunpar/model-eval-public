@@ -2446,6 +2446,50 @@ def test_preprocessing_api_sanitizes_paper_card_citation_preview(
     assert "Alpha beta" not in serialized
 
 
+@pytest.mark.parametrize(
+    "request_payload",
+    [
+        {
+            "parser_name": "selected_figure",
+            "page_number": True,
+            "region": {"x": 1, "y": 2, "width": 10, "height": 10},
+        },
+        {
+            "parser_name": "table_extraction",
+            "page_number": True,
+            "region": {"x": 1, "y": 2, "width": 10, "height": 10},
+            "table": {"columns": ["metric"], "rows": [{"metric": "Revenue"}]},
+        },
+    ],
+)
+def test_preprocessing_api_rejects_boolean_page_number(
+    client,
+    session,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    request_payload: dict[str, object],
+) -> None:
+    project = _project(session)
+    storage_root = tmp_path / "artifact-store"
+    monkeypatch.setenv("MODEL_EVAL_ARTIFACT_STORAGE_ROOT", str(storage_root))
+    source = _register_pdf_fixture(
+        session,
+        project=project,
+        source_path=FIXTURES_DIR / "tiny_pdf_text.pdf",
+        storage_root=storage_root,
+    )
+    session.commit()
+
+    created = client.post(
+        f"/projects/{project.slug}/library/artifacts/{source.slug}/preprocessing-runs",
+        json=request_payload,
+    )
+
+    assert created.status_code == 422
+    assert "page_number" in json.dumps(created.json())
+    assert list_artifact_preprocessing_runs(session, project=project) == []
+
+
 def test_preprocessing_api_reports_missing_local_file_without_private_path(
     client, session
 ) -> None:
