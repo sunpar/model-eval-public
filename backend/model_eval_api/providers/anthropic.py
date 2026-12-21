@@ -23,11 +23,7 @@ from model_eval_api.providers.models import (
 )
 
 
-THINKING_BUDGET_BY_LEVEL = {
-    "low": 1024,
-    "medium": 4096,
-    "high": 8192,
-}
+EFFORT_LEVELS = frozenset({"low", "medium", "high", "xhigh", "max"})
 
 
 class AnthropicAdapter(BaseProviderAdapter):
@@ -69,9 +65,14 @@ class AnthropicAdapter(BaseProviderAdapter):
         if max_tokens is not None:
             payload["max_tokens"] = max_tokens
 
-        thinking = _anthropic_thinking(raw_params, normalized.get("reasoning_level"))
+        thinking, effort = _anthropic_thinking(raw_params, normalized.get("reasoning_level"))
         if thinking is not None:
             payload["thinking"] = thinking
+        output_config = dict(raw_params.get("output_config") or {})
+        if effort is not None:
+            output_config.setdefault("effort", effort)
+        if output_config:
+            payload["output_config"] = output_config
 
         payload.update(
             {
@@ -83,6 +84,7 @@ class AnthropicAdapter(BaseProviderAdapter):
                     "max_tokens",
                     "model",
                     "messages",
+                    "output_config",
                     "system",
                     "thinking",
                     "thinking_budget",
@@ -120,21 +122,23 @@ class AnthropicAdapter(BaseProviderAdapter):
 
 def _anthropic_thinking(
     raw_params: dict[str, Any], reasoning_level: str | None
-) -> dict[str, Any] | None:
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Return the `thinking` config and effort level to send.
+
+    Named levels use adaptive thinking, which Claude 4.6 and later accept. Older models need an
+    explicit `thinking` config or a numeric `thinking_budget`.
+    """
     if "thinking" in raw_params:
-        return raw_params["thinking"]
+        return raw_params["thinking"], None
+    level = reasoning_level
     if "thinking_budget" in raw_params:
         budget = raw_params["thinking_budget"]
-        if isinstance(budget, str):
-            budget = THINKING_BUDGET_BY_LEVEL.get(budget)
         if type(budget) is int and budget > 0:
-            return {"type": "enabled", "budget_tokens": budget}
-        return None
-    if reasoning_level and reasoning_level != "none":
-        budget = THINKING_BUDGET_BY_LEVEL.get(reasoning_level)
-        if type(budget) is int:
-            return {"type": "enabled", "budget_tokens": budget}
-    return None
+            return {"type": "enabled", "budget_tokens": budget}, None
+        level = budget
+    if isinstance(level, str) and level in EFFORT_LEVELS:
+        return {"type": "adaptive"}, level
+    return None, None
 
 
 def _anthropic_max_tokens(raw_params: dict[str, Any], normalized_max_output_tokens: Any) -> Any:

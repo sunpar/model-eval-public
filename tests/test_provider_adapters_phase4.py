@@ -250,10 +250,24 @@ def test_anthropic_adapter_builds_payload_with_system_and_chat_messages() -> Non
     assert request.payload["stop_sequences"] == ["END"]
 
     normalized_reasoning_request = adapter.build_request(_run_snapshot("anthropic", {}))
-    assert normalized_reasoning_request.payload["thinking"] == {
-        "type": "enabled",
-        "budget_tokens": 8192,
-    }
+    assert normalized_reasoning_request.payload["thinking"] == {"type": "adaptive"}
+    assert normalized_reasoning_request.payload["output_config"] == {"effort": "high"}
+
+
+@pytest.mark.parametrize(
+    ("raw_params", "thinking", "output_config"),
+    [
+        ({"thinking_budget": "low"}, {"type": "adaptive"}, {"effort": "low"}),
+        ({"thinking_budget": "unknown"}, None, None),
+        ({"thinking_budget": 2048}, {"type": "enabled", "budget_tokens": 2048}, None),
+        ({"output_config": {"effort": "max"}}, {"type": "adaptive"}, {"effort": "max"}),
+    ],
+)
+def test_anthropic_named_levels_use_adaptive_thinking(raw_params, thinking, output_config) -> None:
+    payload = AnthropicAdapter().build_request(_run_snapshot("anthropic", raw_params)).payload
+
+    assert payload.get("thinking") == thinking
+    assert payload.get("output_config") == output_config
 
 
 def test_anthropic_positive_thinking_budget_overrides_reasoning_level() -> None:

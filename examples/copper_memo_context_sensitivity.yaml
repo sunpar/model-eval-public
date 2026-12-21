@@ -17,7 +17,6 @@ models:
     model: claude-opus
     params:
       thinking_budget: high
-      temperature: 0.2
 
 system_prompts:
   - expert_investment_analyst_v3
